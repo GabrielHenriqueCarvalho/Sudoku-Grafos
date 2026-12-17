@@ -1,11 +1,8 @@
-import tkinter as tk
-from tkinter import messagebox
+import streamlit as st
 import random
 import time
 import networkx as nx
 import matplotlib.pyplot as plt
-
-TAMANHO = 9
 
 def construir_grafo():
     grafo = {}
@@ -100,166 +97,112 @@ def gerar_puzzle(quantidade_pistas):
 
     return puzzle, solucao
 
-class SudokuApp:
-    def __init__(self, janela):
-        self.janela = janela
-        self.janela.title("Sudoku")
-        self.janela.resizable(False, False)
+def renderizar_tabuleiro(tabuleiro, pistas):
+    html = '<div style="display:flex; justify-content:center; margin: 15px 0;">'
+    html += '<table style="border-collapse: collapse; border: 3px solid #222; background-color: white;">'
+    for i in range(9):
+        html += '<tr>'
+        for j in range(9):
+            valor = tabuleiro[i][j]
+            texto = str(valor) if valor != 0 else ""
+            cor = "#1e6bd6" if (i, j) in pistas else "#1b9e3e"
+            borda_dir = "3px solid #222" if j % 3 == 2 and j != 8 else "1px solid #bbb"
+            borda_inf = "3px solid #222" if i % 3 == 2 and i != 8 else "1px solid #bbb"
+            estilo = (
+                f"width:36px; height:36px; text-align:center; font-size:20px; "
+                f"font-weight:bold; font-family:Arial, sans-serif; color:{cor}; "
+                f"border-right:{borda_dir}; border-bottom:{borda_inf}; padding:0;"
+            )
+            html += f'<td style="{estilo}">{texto}</td>'
+        html += '</tr>'
+    html += '</table></div>'
+    return html
 
-        self.puzzle = None
-        self.solucao = None
-        self.tabuleiro_atual = None
-        self.campos = []
-        self.pistas = set()
+def gerar_figura_grafo(tabuleiro):
+    G = nx.Graph()
+    posicoes = {}
+    cores_nos = []
+    rotulos = {}
 
-        topo = tk.Frame(janela, padx=10, pady=10)
-        topo.pack()
+    paleta = {
+        0: "#e0e0e0", 1: "#ff9999", 2: "#66b3ff",
+        3: "#99ff99", 4: "#ffcc99", 5: "#c2c2f0",
+        6: "#ffb3e6", 7: "#c4e17f", 8: "#76d7c4",
+        9: "#f7dc6f"
+    }
 
-        tk.Label(topo, text="Pistas (17 a 81):").pack(side=tk.LEFT)
-        self.quantidade = tk.IntVar(value=20)
-        tk.Spinbox(topo, from_=17, to=81, width=5,
-                   textvariable=self.quantidade).pack(side=tk.LEFT, padx=6)
+    for (i, j), vizinhos in GRAFO.items():
+        G.add_node((i, j))
+        posicoes[(i, j)] = (j, 8 - i)
+        valor = tabuleiro[i][j]
+        cores_nos.append(paleta[valor])
+        rotulos[(i, j)] = str(valor) if valor != 0 else ""
 
-        tk.Button(topo, text="Gerar tabuleiro",
-                  command=self.gerar).pack(side=tk.LEFT, padx=4)
-        tk.Button(topo, text="Resolver",
-                  command=self.resolver_sudoku).pack(side=tk.LEFT, padx=4)
-        tk.Button(topo, text="Ver Grafo",
-                  command=self.visualizar_grafo).pack(side=tk.LEFT, padx=4)
+        for vizinho in vizinhos:
+            G.add_edge((i, j), vizinho)
 
-        grade = tk.Frame(janela, padx=10, pady=5)
-        grade.pack()
+    fig, ax = plt.subplots(figsize=(7, 7))
+    nx.draw_networkx_edges(G, posicoes, alpha=0.12, edge_color="gray", ax=ax)
+    nx.draw_networkx_nodes(G, posicoes, node_color=cores_nos,
+                           node_size=500, edgecolors="black", ax=ax)
+    nx.draw_networkx_labels(G, posicoes, labels=rotulos, font_size=10,
+                            font_weight="bold", ax=ax)
 
-        for i in range(9):
-            linha_campos = []
-            for j in range(9):
-                campo = tk.Entry(
-                    grade, width=2, font=("Arial", 18, "bold"),
-                    justify="center", relief="solid", bd=1
-                )
-                campo.grid(
-                    row=i, column=j,
-                    padx=(2 if j % 3 == 0 else 0, 2 if j % 3 == 2 else 0),
-                    pady=(2 if i % 3 == 0 else 0, 2 if i % 3 == 2 else 0),
-                    ipady=5
-                )
-                linha_campos.append(campo)
-            self.campos.append(linha_campos)
+    ax.set_title("Grafo do Sudoku (81 vértices, 810 arestas)")
+    ax.axis("off")
+    plt.tight_layout()
+    return fig
 
-        self.status = tk.Label(janela, text="Gere um tabuleiro para começar",
-                               pady=8)
-        self.status.pack()
+st.set_page_config(page_title="Sudoku", layout="centered")
+st.title("Sudoku")
 
-        legenda = tk.Label(
-            janela,
-            text="Azul: pistas iniciais    Verde: cores encontradas pelo algoritmo",
-            pady=4
-        )
-        legenda.pack()
+if "puzzle" not in st.session_state:
+    puzzle_inicial, _ = gerar_puzzle(20)
+    st.session_state.puzzle = puzzle_inicial
+    st.session_state.atual = [linha[:] for linha in puzzle_inicial]
+    st.session_state.pistas = {
+        (i, j) for i in range(9) for j in range(9) if puzzle_inicial[i][j] != 0
+    }
+    st.session_state.info = "Tabuleiro inicial gerado com 20 pistas"
+    st.session_state.mostrar_grafo = False
 
-        self.gerar(mostrar_aviso=False)
+quantidade = st.number_input("Quantidade de pistas (17 a 81):", min_value=17, max_value=81, value=35)
 
-    def mostrar_tabuleiro(self, tabuleiro, eh_novo=False):
-        self.tabuleiro_atual = [linha[:] for linha in tabuleiro]
-        if eh_novo:
-            self.pistas = set()
+col1, col2, col3 = st.columns(3)
 
-        for i in range(9):
-            for j in range(9):
-                campo = self.campos[i][j]
-                campo.config(state="normal")
-                campo.delete(0, tk.END)
+with col1:
+    if st.button("Gerar tabuleiro", use_container_width=True):
+        puzzle, _ = gerar_puzzle(int(quantidade))
+        st.session_state.puzzle = puzzle
+        st.session_state.atual = [linha[:] for linha in puzzle]
+        st.session_state.pistas = {
+            (i, j) for i in range(9) for j in range(9) if puzzle[i][j] != 0
+        }
+        st.session_state.info = f"Novo tabuleiro gerado com {quantidade} pistas iniciais"
+        st.toast(st.session_state.info)
 
-                numero = tabuleiro[i][j]
-                if numero != 0:
-                    campo.insert(0, str(numero))
-
-                    if eh_novo:
-                        self.pistas.add((i, j))
-
-                    cor = "blue" if (i, j) in self.pistas else "green"
-                    campo.config(fg=cor, disabledforeground=cor)
-
-                campo.config(state="disabled")
-
-    def gerar(self, mostrar_aviso=True):
-        try:
-            quantidade = int(self.quantidade.get())
-            if not 17 <= quantidade <= 81:
-                raise ValueError
-        except (ValueError, tk.TclError):
-            messagebox.showerror("Valor invalido",
-                                 "Escolha uma quantidade entre 17 e 81")
-            return
-
-        self.puzzle, self.solucao = gerar_puzzle(quantidade)
-        self.mostrar_tabuleiro(self.puzzle, eh_novo=True)
-
-        mensagem = f"Novo tabuleiro gerado com {quantidade} pistas iniciais"
-        self.status.config(text=mensagem)
-
-        if mostrar_aviso:
-            messagebox.showinfo("Sucesso", mensagem)
-
-    def resolver_sudoku(self):
-        if self.puzzle is None:
-            return
-
-        tabuleiro = [linha[:] for linha in self.puzzle]
+with col2:
+    if st.button("Resolver", use_container_width=True):
+        tabuleiro = [linha[:] for linha in st.session_state.puzzle]
         estatisticas = {"tentativas": 0}
-
         inicio = time.perf_counter()
         sucesso = colorir_grafo(tabuleiro, estatisticas)
         tempo = time.perf_counter() - inicio
 
         if sucesso:
-            self.mostrar_tabuleiro(tabuleiro, eh_novo=False)
-            self.status.config(
-                text=f"Colorido em {tempo:.6f}s | "
-                     f"Tentativas: {estatisticas['tentativas']}"
-            )
+            st.session_state.atual = tabuleiro
+            st.session_state.info = f"Resolvido em {tempo:.6f}s | Tentativas: {estatisticas['tentativas']}"
         else:
-            messagebox.showerror("Erro", "Nao foi encontrada uma solucao")
+            st.error("Não foi encontrada uma solução")
 
-    def visualizar_grafo(self):
-        if self.tabuleiro_atual is None:
-            return
+with col3:
+    if st.button("Alternar Grafo", use_container_width=True):
+        st.session_state.mostrar_grafo = not st.session_state.mostrar_grafo
 
-        G = nx.Graph()
-        posicoes = {}
-        cores_nos = []
-        rotulos = {}
+st.markdown(renderizar_tabuleiro(st.session_state.atual, st.session_state.pistas), unsafe_allow_html=True)
+st.caption("Azul: pistas iniciais | Verde: cores encontradas pelo algoritmo")
+st.info(st.session_state.info)
 
-        paleta = {
-            0: "#e0e0e0", 1: "#ff9999", 2: "#66b3ff",
-            3: "#99ff99", 4: "#ffcc99", 5: "#c2c2f0",
-            6: "#ffb3e6", 7: "#c4e17f", 8: "#76d7c4",
-            9: "#f7dc6f"
-        }
-
-        for (i, j), vizinhos in GRAFO.items():
-            G.add_node((i, j))
-            posicoes[(i, j)] = (j, 8 - i)
-            valor = self.tabuleiro_atual[i][j]
-            cores_nos.append(paleta[valor])
-            rotulos[(i, j)] = str(valor) if valor != 0 else ""
-
-            for vizinho in vizinhos:
-                G.add_edge((i, j), vizinho)
-
-        plt.figure(figsize=(8, 8))
-        nx.draw_networkx_edges(G, posicoes, alpha=0.12, edge_color="gray")
-        nx.draw_networkx_nodes(G, posicoes, node_color=cores_nos,
-                               node_size=550, edgecolors="black")
-        nx.draw_networkx_labels(G, posicoes, labels=rotulos, font_size=10,
-                                font_weight="bold")
-
-        plt.title("Representação do Sudoku como Grafo (81 vértices, 810 arestas)")
-        plt.axis("off")
-        plt.tight_layout()
-        plt.show()
-
-if __name__ == "__main__":
-    raiz = tk.Tk()
-    app = SudokuApp(raiz)
-    raiz.mainloop()
+if st.session_state.mostrar_grafo:
+    fig = gerar_figura_grafo(st.session_state.atual)
+    st.pyplot(fig)
