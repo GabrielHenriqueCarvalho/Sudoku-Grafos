@@ -1,7 +1,7 @@
 # Atividade 4: Sudoku
 
-**Nome:** ________________________________________  
-**Data:** ________________________________________
+**Nome:** Gabriel Henrique de Carvalho
+**Data:** 17/12/2026
 
 ## Introdução – Conhecendo o Desafio
 
